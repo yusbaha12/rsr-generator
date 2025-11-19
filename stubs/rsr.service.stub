@@ -1,0 +1,23 @@
+<?php
+
+namespace {{namespace}};
+
+use {{interfaceNamespace}};
+// Catatan: Service biasanya butuh Repository
+use {{repositoryInterfaceNamespace}};
+use Illuminate\Support\Facades\Log;
+
+class {{className}} implements {{interfaceName}}
+{
+    protected $repository;
+
+    /**
+     * Class constructor.
+     */
+    public function __construct({{repositoryInterfaceName}} $repository)
+    {
+        $this->repository = $repository;
+    }
+
+    // TODO: Implement interface methods
+}

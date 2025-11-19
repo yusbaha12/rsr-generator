@@ -1,0 +1,27 @@
+{
+  "name": "yusbaha12/rsr-generator",
+  "description": "A Laravel RSR (Repository, Service, Interface) Scaffolding Generator",
+  "type": "library",
+  "license": "MIT",
+  "authors": [
+    {
+      "name": "Yusbaha12",
+      "email": "baharuddinucup@gmail.com"
+    }
+  ],
+  "require": {
+    "php": "^8.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "Yusbaha12\\RsrGenerator\\": "src/"
+    }
+  },
+  "extra": {
+    "laravel": {
+      "providers": [
+        "Yusbaha12\\RsrGenerator\\RsrServiceProvider"
+      ]
+    }
+  }
+}

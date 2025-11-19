@@ -1,0 +1,18 @@
+<?php
+
+namespace {{namespace}};
+
+use {{interfaceNamespace}};
+
+class {{className}} implements {{interfaceName}}
+{
+    /**
+     * Class constructor.
+     */
+    public function __construct()
+    {
+        //
+    }
+
+    // TODO: Implement interface methods
+}
