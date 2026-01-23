@@ -29,57 +29,108 @@ class MakeRsrCommand extends Command
 
     public function handle()
     {
-        $name = $this->argument('name');
-        $name = str_replace(['Repository', 'Service', 'Interface'], '', $name);
-        $name = ucfirst($name);
+        $rawName = $this->argument('name');
 
+        // Normalisasi separator (ubah \ jadi /)
+        $rawName = str_replace('\\', '/', $rawName);
+
+        // Hapus suffix jika user mengetik (opsional, tapi good practice)
+        $rawName = str_replace(['Repository', 'Service', 'Interface'], '', $rawName);
+
+        // Pisahkan path dan classname
+        // Contoh: MasterData/Branch => $parts = ['MasterData', 'Branch']
+        $parts = explode('/', $rawName);
+        
+        // Ambil elemen terakhir sebagai nama class dasar (e.g. Branch)
+        $baseClassName = array_pop($parts);
+        $baseClassName = ucfirst($baseClassName);
+
+        // Sisa parts adalah sub-namespace (e.g. MasterData)
+        // Jika kosong berarti di root (e.g. Branch tanpa folder)
+        $subNamespace = implode('\\', $parts); // Pakai \ untuk namespace
+        
+        // Buat nama-nama class lengkap + subpath logic
+        
+        // Variable names array for internal logic
         $names = [
-            'repoInterface' => $name . 'RepositoryInterface',
-            'repoClass'     => $name . 'Repository',
-            'serviceInterface' => $name . 'ServiceInterface',
-            'serviceClass'  => $name . 'Service',
+            'repoInterface'    => $baseClassName . 'RepositoryInterface',
+            'repoClass'        => $baseClassName . 'Repository',
+            'serviceInterface' => $baseClassName . 'ServiceInterface',
+            'serviceClass'     => $baseClassName . 'Service',
+            'baseClassName'    => $baseClassName,
+            'subNamespace'     => $subNamespace, 
         ];
 
-        $this->info('Membuat Scaffolding RSR untuk domain: ' . $name);
+        $this->info('Membuat Scaffolding RSR untuk domain: ' . ($subNamespace ? "$subNamespace\\" : "") . $baseClassName);
 
-        $this->createFile('repoInterface', $names['repoInterface'], 'rsr.repository.interface.stub');
+        // 1. Repo Interface
+        $this->createFile('repoInterface', $names['repoInterface'], 'rsr.repository.interface.stub', $subNamespace);
 
-        $this->createFile('repository', $names['repoClass'], 'rsr.repository.stub', [
-            '{{interfaceNamespace}}' => $this->baseNamespaces['repoInterface'] . '\\' . $names['repoInterface'],
+        // 2. Repository Class
+        // Namespace Interface yang akan di-use
+        $repoInterfaceFQCN = $this->buildNamespace('repoInterface', $subNamespace) . '\\' . $names['repoInterface'];
+        
+        $this->createFile('repository', $names['repoClass'], 'rsr.repository.stub', $subNamespace, [
+            '{{interfaceNamespace}}' => $repoInterfaceFQCN,
             '{{interfaceName}}'      => $names['repoInterface'],
         ]);
 
-        $this->createFile('serviceInterface', $names['serviceInterface'], 'rsr.service.interface.stub');
+        // 3. Service Interface
+        $this->createFile('serviceInterface', $names['serviceInterface'], 'rsr.service.interface.stub', $subNamespace);
 
-        $this->createFile('service', $names['serviceClass'], 'rsr.service.stub', [
-            '{{interfaceNamespace}}'         => $this->baseNamespaces['serviceInterface'] . '\\' . $names['serviceInterface'],
+        // 4. Service Class
+        $serviceInterfaceFQCN = $this->buildNamespace('serviceInterface', $subNamespace) . '\\' . $names['serviceInterface'];
+        
+        $this->createFile('service', $names['serviceClass'], 'rsr.service.stub', $subNamespace, [
+            '{{interfaceNamespace}}'         => $serviceInterfaceFQCN,
             '{{interfaceName}}'              => $names['serviceInterface'],
-            '{{repositoryInterfaceNamespace}}' => $this->baseNamespaces['repoInterface'] . '\\' . $names['repoInterface'],
+            '{{repositoryInterfaceNamespace}}' => $repoInterfaceFQCN, // Service butuh Repo Interface juga
             '{{repositoryInterfaceName}}'    => $names['repoInterface'],
         ]);
 
         $this->info('Menambahkan binding ke AppServiceProvider...');
-        $this->addBindingsToServiceProvider($names);
+        $this->addBindingsToServiceProvider($names, $subNamespace);
 
         $this->info('Scaffolding RSR berhasil dibuat!');
         return 0;
     }
 
-    protected function createFile(string $type, string $className, string $stubName, array $replacements = [])
+    /**
+     * Helper untuk membuat namespace lengkap
+     */
+    protected function buildNamespace($type, $subNamespace)
     {
-        $namespace = $this->baseNamespaces[$type];
-        $path = $this->basePaths[$type];
+        $base = $this->baseNamespaces[$type];
+        if (!empty($subNamespace)) {
+            return $base . '\\' . $subNamespace;
+        }
+        return $base;
+    }
 
-        $filePath = base_path($path . '/' . $className . '.php');
+    protected function createFile(string $type, string $className, string $stubName, string $subNamespace = '', array $replacements = [])
+    {
+        // 1. Tentukan Target Namespace
+        $targetNamespace = $this->buildNamespace($type, $subNamespace);
+        
+        // 2. Tentukan Target Directory Path
+        // Base Path (e.g. app/Repositories) + Sub Path (e.g. /MasterData)
+        $subPath = str_replace('\\', '/', $subNamespace);
+        $directory = base_path($this->basePaths[$type] . ($subPath ? '/' . $subPath : ''));
+
+        // 3. Full File Path
+        $filePath = $directory . '/' . $className . '.php';
 
         if (File::exists($filePath)) {
             $this->warn("File {$filePath} sudah ada, dilewati.");
             return;
         }
 
-        File::makeDirectory(base_path($path), 0755, true, true);
+        // Buat folder jika belum ada
+        if (!File::isDirectory($directory)) {
+            File::makeDirectory($directory, 0755, true, true);
+        }
 
-        // Path: current_file_dir/../../../stubs/
+        // 4. Baca Stub
         $stubPath = __DIR__ . '/../../../stubs/' . $stubName;
 
         if (!File::exists($stubPath)) {
@@ -89,7 +140,8 @@ class MakeRsrCommand extends Command
 
         $stub = File::get($stubPath);
 
-        $replacements['{{namespace}}'] = $namespace;
+        // 5. Replace Placeholders Standar
+        $replacements['{{namespace}}'] = $targetNamespace;
         $replacements['{{className}}'] = $className;
 
         $content = str_replace(
@@ -102,7 +154,7 @@ class MakeRsrCommand extends Command
         $this->line("File {$filePath} berhasil dibuat.");
     }
 
-    protected function addBindingsToServiceProvider(array $names)
+    protected function addBindingsToServiceProvider(array $names, string $subNamespace = '')
     {
         $providerPath = app_path('Providers/AppServiceProvider.php');
 
@@ -113,10 +165,11 @@ class MakeRsrCommand extends Command
 
         $content = File::get($providerPath);
 
-        $repoInterface = $this->baseNamespaces['repoInterface'] . '\\' . $names['repoInterface'];
-        $repoClass = $this->baseNamespaces['repository'] . '\\' . $names['repoClass'];
-        $serviceInterface = $this->baseNamespaces['serviceInterface'] . '\\' . $names['serviceInterface'];
-        $serviceClass = $this->baseNamespaces['service'] . '\\' . $names['serviceClass'];
+        // Bangun FQCN (Fully Qualified Class Name) untuk binding
+        $repoInterface = $this->buildNamespace('repoInterface', $subNamespace) . '\\' . $names['repoInterface'];
+        $repoClass     = $this->buildNamespace('repository', $subNamespace) . '\\' . $names['repoClass'];
+        $serviceInterface = $this->buildNamespace('serviceInterface', $subNamespace) . '\\' . $names['serviceInterface'];
+        $serviceClass     = $this->buildNamespace('service', $subNamespace) . '\\' . $names['serviceClass'];
 
         $repoBinding = "\n\t\t\$this->app->bind(\n\t\t\t\\{$repoInterface}::class,\n\t\t\t\\{$repoClass}::class\n\t\t);";
         $serviceBinding = "\n\t\t\$this->app->bind(\n\t\t\t\\{$serviceInterface}::class,\n\t\t\t\\{$serviceClass}::class\n\t\t);\n";
@@ -124,7 +177,7 @@ class MakeRsrCommand extends Command
         $target = 'public function register(): void
     {';
 
-        // Terkadang register() tidak memiliki : void pada versi PHP lama, tapi untuk Laravel 11 standar pakai void.
+        // Logic replace sama seperti sebelumnya
         if (strpos($content, $target) !== false) {
             $content = str_replace(
                 $target,
